@@ -11,3 +11,8 @@ venv/
 .DS_Store
 Thumbs.db
 _release/
+
+# Артефакты ревью и прогонов: в них бывают личные пути и полный diff
+exports/
+.tmp/
+.pytest_cache/

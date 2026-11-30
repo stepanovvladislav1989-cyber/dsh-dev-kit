@@ -1,10 +1,11 @@
 {
+  "//": "Образец для Claude Code (запасной путь). В DeepSeek Harness замки включает плагин method-locks-v2 — этот файл DSH не читает.",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell|Read|Edit|Write|MultiEdit|NotebookEdit|Grep",
         "hooks": [
-          { "type": "command", "command": "python", "args": ["C:/Users/ИМЯ/.claude/hooks/guard.py"], "onFailure": "block" }
+          { "type": "command", "command": "python", "args": ["C:/Users/ИМЯ/.dsh/hooks/guard.py"], "onFailure": "block" }
         ]
       }
     ]

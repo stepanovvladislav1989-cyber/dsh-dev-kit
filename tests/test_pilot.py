@@ -165,15 +165,15 @@ def test_3_remont_sam_pishet_popytku_v_zhurnal(tmp_path):
     root = project(tmp_path, commit=False)
     path = root / "docs" / "tickets" / "Т-001.md"
     path.write_text(JOURNAL_TICKET, encoding="utf-8")
-    assert router(root, "implementer", "sonnet") == "ok"
-    assert router(root, "implementer", "sonnet") == "ok"         # перезапуск исполнителя — 🔧1
+    assert router(root, "implementer", "flash") == "ok"
+    assert router(root, "implementer", "flash") == "ok"          # перезапуск исполнителя — 🔧1
     res = subprocess.run([sys.executable, "scripts/dashboard.py", "repair"], cwd=root,
                          capture_output=True, text=True, encoding="utf-8")
-    assert res.returncode == 0, res.stdout + res.stderr          # Opus после Sonnet — 🔧2
+    assert res.returncode == 0, res.stdout + res.stderr          # основной агент на Pro после Flash — 🔧2
     text = path.read_text(encoding="utf-8")
     journal, rest = text.split("## Где остановились", 1)[1].split("## Итог сессии", 1)
-    assert "попытка 2 из 4 (🔧1) · implementer на Sonnet" in journal
-    assert "попытка 3 из 4 (🔧2) · основной агент на Opus" in journal
+    assert "попытка 2 из 4 (🔧1) · implementer на Flash" in journal
+    assert "попытка 3 из 4 (🔧2) · основной агент на DeepSeek-V4-Pro" in journal
     assert journal.index("попытка 1") < journal.index("попытка 2") < journal.index("попытка 3")
     assert "Ещё не готово." in rest                              # следующий раздел не тронут
     html = run(root, [sys.executable, "scripts/dashboard.py"])

@@ -51,7 +51,11 @@ TICKET_TR_RE = re.compile(r"Требования\**:\**([^*\n]*)")
 
 
 def doc_files():
-    files = [ROOT / "CLAUDE.md", ROOT / "README.md"]
+    # Правила проекта: AGENTS.md (DeepSeek Harness) или CLAUDE.md (Claude Code).
+    rules = ROOT / "AGENTS.md"
+    if not rules.exists():
+        rules = ROOT / "CLAUDE.md"
+    files = [rules, ROOT / "README.md"]
     files += sorted((ROOT / "docs").rglob("*.md"))
     files += sorted((ROOT / "tests").rglob("*.md"))
     return [f for f in files if f.exists() and not f.name.startswith("_")]

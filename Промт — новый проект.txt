@@ -1,21 +1,21 @@
 КАК ЗАПУСТИТЬ НОВЫЙ ПРОЕКТ
 1. Создайте пустую папку для проекта.
-2. Откройте в ней Claude Code.
+2. Откройте в ней DeepSeek Harness и новую сессию.
 3. Вставьте текст ниже целиком.
 
 ----- ПРОМТ -----
 
-Разверни в этой папке новый проект по моему методу claude-dev-kit.
+Разверни в этой папке новый проект по моему методу dsh-dev-kit.
 
-Шаблон возьми с GitHub: https://github.com/stepanovvladislav1989-cyber/claude-dev-kit
+Шаблон возьми с GitHub: https://github.com/stepanovvladislav1989-cyber/dsh-dev-kit
 Раздел Releases, файл project-template.zip из последнего релиза. Не бери «Source code», там весь репозиторий.
 
 Дальше по шагам:
-1. Распакуй шаблон в эту папку.
+1. Распакуй шаблон в эту папку (скрытые файлы тоже — там замки и настройки).
 2. Сделай git init и первый коммит.
 3. Создай новый приватный репозиторий на GitHub под именем папки и отправь туда код. Включи в нём Dependabot alerts: gh api -X PUT repos/<владелец>/<репозиторий>/vulnerability-alerts.
 4. Установи зависимости (pip install -r requirements.txt) и pre-commit (pre-commit install).
-5. Запусти python scripts/validate.py, должно быть ПРОШЛО.
-6. Запусти /new-project.
+5. Запусти python scripts/validate.py, должно быть ПРОШЛО. В песочнице DeepSeek Harness тесты могут упасть на временных папках — тогда перезапусти проверку вне песочницы.
+6. Запусти процесс нового проекта: скажи «новый проект» (скилл new-project), дальше агент сам задаст вопросы.
 
 ----- КОНЕЦ ПРОМТА -----

@@ -24,9 +24,9 @@
   (повторный запуск исполнителя по той же задаче — «ремонт»), mark_reviewed — итог ревью,
   validate — итог проверки, session_context — новая сессия. Каждый из них пересобирает страницу.
 Ремонт считается по запускам исполнителя: перезапуск в новой сессии тоже попадает в счётчик.
-Повторную попытку основного агента (Opus) замок не видит — агент записывает её сам командой
+Повторную попытку основного агента (DeepSeek-V4-Pro) замок не видит — агент записывает её сам командой
   python scripts/dashboard.py repair
-Число 🔧 показывает лимит ремонта (~/.claude/CLAUDE.md, «Лимит ремонта»). Каждый ремонт сам дописывает
+Число 🔧 показывает лимит ремонта (~/.dsh/AGENTS.md, «Лимит ремонта»). Каждый ремонт сам дописывает
 в журнал задачи («Где остановились») строку «попытка N из 4» — журнал и 🔧 не расходятся.
 
 Любая ошибка здесь глушится (функции update, turn_end, subagent_started): страница
@@ -163,16 +163,16 @@ def repairs_of(ticket):
     return sum(1 for e in read_events() if e["kind"] == "repair" and e.get("ticket") == ticket)
 
 
-def opus_repair():
-    """Повторная попытка основного агента (Opus): замок её не видит, агент записывает её сам.
+def main_agent_repair():
+    """Повторная попытка основного агента (DeepSeek-V4-Pro): замок её не видит, агент записывает её сам.
     Номер в тексте — чтобы два ремонта подряд не склеились в одно событие."""
     active = active_ticket()
     if not active:
         print("Нет задачи «в работе» или на «паузе» — ремонт не записан.")
         return 1
     n = repairs_of(active["id"]) + 1
-    record("repair", f"Ремонт 🔧{n}: основной агент снова пишет код на Opus", agent="main", ticket=active["id"])
-    written = journal_attempt(active, n, "основной агент на Opus")
+    record("repair", f"Ремонт 🔧{n}: основной агент снова пишет код на DeepSeek-V4-Pro", agent="main", ticket=active["id"])
+    written = journal_attempt(active, n, "основной агент на DeepSeek-V4-Pro")
     build()
     print(f"Ремонт №{n} записан по {active['id']}: " + (f"в журнал задачи добавлена строка «попытка {n + 1} из 4»."
           if written else f"журнал задачи записать не удалось — допиши сам «попытка {n + 1} из 4»."))
@@ -477,7 +477,11 @@ def esc(text):
 
 
 def project_name():
-    m = re.search(r"^#\s*Проект:\s*(.+)$", read(ROOT / "CLAUDE.md"), re.M)
+    # Правила проекта: AGENTS.md (DeepSeek Harness) или CLAUDE.md (Claude Code).
+    rules = ROOT / "AGENTS.md"
+    if not rules.exists():
+        rules = ROOT / "CLAUDE.md"
+    m = re.search(r"^#\s*Проект:\s*(.+)$", read(rules), re.M)
     name = m.group(1).strip() if m else ""
     return name if name and name != "НАЗВАНИЕ" else ROOT.name
 
@@ -573,7 +577,7 @@ def build():
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1:] == ["repair"]:
-        return opus_repair()
+        return main_agent_repair()
     if sys.argv[1:] == ["working"]:  # замок на сообщение пользователя: ничего не печатает — вывод ушёл бы агенту
         agent_working()
         return 0
