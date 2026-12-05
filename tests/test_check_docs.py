@@ -234,7 +234,7 @@ PASSPORT_DB_YES = """# Паспорт эксплуатации
 """
 
 
-def run_release(tmp_path, agents=AGENTS_DB_NO, operations=PASSPORT_DB_NO):
+def run_release(tmp_path, agents=AGENTS_DB_NO, operations=PASSPORT_DB_NO, release=None, acceptance=None):
     (tmp_path / "scripts").mkdir()
     shutil.copy(RELEASE_SCRIPT, tmp_path / "scripts" / "check_operations.py")
     (tmp_path / "AGENTS.md").write_text(agents, encoding="utf-8")
@@ -243,9 +243,14 @@ def run_release(tmp_path, agents=AGENTS_DB_NO, operations=PASSPORT_DB_NO):
     (docs / "requirements.md").write_text("# Требования\n", encoding="utf-8")
     if operations is not None:
         (docs / "operations.md").write_text(operations, encoding="utf-8")
+    if acceptance is not None:
+        (docs / "acceptance").mkdir(exist_ok=True)
+        (docs / "acceptance" / f"release-{release or 1}.md").write_text(acceptance, encoding="utf-8")
+    cmd = [sys.executable, str(tmp_path / "scripts" / "check_operations.py")]
+    if release is not None:
+        cmd += ["--release", str(release)]
     res = subprocess.run(
-        [sys.executable, str(tmp_path / "scripts" / "check_operations.py")],
-        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
+        cmd, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
     )
     return res.returncode, res.stdout
 
@@ -359,3 +364,142 @@ def test_release_api_key_v_pasporte_oshibka(tmp_path):
     code, out = run_release(tmp_path, operations=ops)
     assert code == 1
     assert "похоже на секрет" in out
+
+
+# --- Приёмка человеком и метрика ценности (Т-102) ---
+
+ACCEPTANCE_OK = """# Приёмка релиза 1 — подтверждено 3 из 3
+**Дата:** 05.12.2026 · **Итог:** 🟢 принято — все подтверждены | **Проверял:** acceptor
+
+## Не подтверждено и не удалось проверить
+
+нет
+
+## По каждому требованию
+
+| ТР | Итог | Что запускал | Что ожидал и откуда | Что увидел | Файл проверки |
+|---|---|---|---|---|---|
+| ТР-01. Акт сверки | ✅ подтверждено | запуск на данных за ноябрь | сальдо 1 250,00 | 1 250,00 | tests/blind/release-1/test_tr01.py |
+
+## Приёмка человеком
+
+Заполняет пользователь после ручной проверки на реальных данных.
+
+| № | Что проверял | Что ожидал | Что получил | Решение | Дата |
+|---|---|---|---|---|---|
+| 1 | запуск на своих данных | окно открывается | окно открылось | принято | 05.12.2026 |
+| 2 | акт сверки за ноябрь | сальдо 1 250,00 | 1 250,00 | принято | 05.12.2026 |
+| 3 | выгрузка в Excel | файл открывается | файл открылся | принято | 05.12.2026 |
+
+## Метрика ценности
+
+- Метрика: время на один акт, минут
+- До: 40
+- После: 5
+"""
+
+
+def test_shablon_priyomki_soderzhit_blok_cheloveka():
+    text = (TEMPLATE / "docs" / "acceptance" / "_template.md").read_text(encoding="utf-8")
+    assert "## Приёмка человеком" in text
+    assert "## Метрика ценности" in text
+    assert "Что ожидал" in text and "Что получил" in text
+    assert "Решение" in text and "Дата" in text
+
+
+def test_release_priyomka_chelovekom_zapolnena_prohodit(tmp_path):
+    code, out = run_release(tmp_path, release=1, acceptance=ACCEPTANCE_OK)
+    assert code == 0, out
+
+
+def test_release_priyomka_bez_otchyota_oshibka(tmp_path):
+    code, out = run_release(tmp_path, release=1)
+    assert code == 1
+    assert "нет отчёта приёмки" in out
+
+
+def test_release_priyomka_bez_scenariev_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.replace(
+        "| 3 | выгрузка в Excel | файл открывается | файл открылся | принято | 05.12.2026 |\n", ""
+    )
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "три сценария" in out
+
+
+def test_release_priyomka_bez_daty_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.replace(
+        "| 3 | выгрузка в Excel | файл открывается | файл открылся | принято | 05.12.2026 |",
+        "| 3 | выгрузка в Excel | файл открывается | файл открылся | принято |  |",
+    )
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "нет даты" in out
+
+
+def test_release_priyomka_bez_resheniya_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.replace(
+        "| 2 | акт сверки за ноябрь | сальдо 1 250,00 | 1 250,00 | принято | 05.12.2026 |",
+        "| 2 | акт сверки за ноябрь | сальдо 1 250,00 | 1 250,00 |  | 05.12.2026 |",
+    )
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "нет решения" in out
+
+
+def test_release_priyomka_ne_prinyato_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.replace(
+        "| 3 | выгрузка в Excel | файл открывается | файл открылся | принято | 05.12.2026 |",
+        "| 3 | выгрузка в Excel | файл открывается | файл не открылся | не принято | 05.12.2026 |",
+    )
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "не принято" in out
+
+
+def test_release_priyomka_bez_metriki_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.split("## Метрика ценности")[0]
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "Метрика ценности" in out
+
+
+def test_release_priyomka_metrika_ne_izmereno_prohodit(tmp_path):
+    report = ACCEPTANCE_OK.replace(
+        "- Метрика: время на один акт, минут\n- До: 40\n- После: 5\n",
+        "- Метрика: не измерено\n",
+    )
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 0, out
+
+
+def test_release_priyomka_metrika_bez_cifry_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.replace("- До: 40\n- После: 5\n", "- До: много\n- После: мало\n")
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "метрика ценности не заполнена" in out
+
+
+def test_release_priyomka_sekret_v_otchyote_oshibka(tmp_path):
+    code, out = run_release(tmp_path, release=1, acceptance=ACCEPTANCE_OK + "\nПароль: hunter2\n")
+    assert code == 1
+    assert "похоже на секрет" in out
+
+
+def test_release_priyomka_put_s_imenem_oshibka(tmp_path):
+    code, out = run_release(tmp_path, release=1, acceptance=ACCEPTANCE_OK + "\nC:\\Users\\Иван\\report\n")
+    assert code == 1
+    assert "путь с именем пользователя" in out
+
+
+def test_release_priyomka_otchyot_ne_prinyat_oshibka(tmp_path):
+    report = ACCEPTANCE_OK.replace("🟢 принято — все подтверждены", "🟡 не принято — пунктов ниже: 1")
+    code, out = run_release(tmp_path, release=1, acceptance=report)
+    assert code == 1
+    assert "не «принято»" in out
+
+
+def test_release_bez_nomera_releza_priyomku_ne_chekaet(tmp_path):
+    report = "# Приёмка релиза 1\n\nЕщё не заполнено.\n"
+    code, out = run_release(tmp_path, acceptance=report)
+    assert code == 0, out

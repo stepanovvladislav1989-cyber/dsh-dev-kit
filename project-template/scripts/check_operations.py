@@ -1,11 +1,14 @@
 """
-Проверка паспорта эксплуатации docs/operations.md перед меткой релиза.
+Проверка перед меткой релиза: паспорт эксплуатации и отчёт приёмки человеком.
 
-Запуск из корня проекта: python scripts/check_operations.py
-Код 0 и строка «Паспорт эксплуатации: ПРОШЛО» — паспорт готов.
-Код 1 и строки «ОШИБКА: …» — что не так.
+Запуск из корня проекта:
+  python scripts/check_operations.py              — только паспорт docs/operations.md;
+  python scripts/check_operations.py --release N  — паспорт и отчёт docs/acceptance/release-N.md.
 
-Проверяется:
+Код 0 и строка «Паспорт эксплуатации: ПРОШЛО» (или «Проверка релиза N: ПРОШЛО») —
+проверки пройдены. Код 1 и строки «ОШИБКА: …» — что не так.
+
+Проверяется паспорт:
   1. docs/operations.md существует.
   2. На месте шесть разделов: Запуск, Данные и бэкап, Восстановление,
      Логи и ошибки, Откат релиза, Кто что делает при сбое.
@@ -18,8 +21,18 @@
   6. Если базы нет: в «Данных и бэкапе» написано «Базы данных нет».
   7. Нет секретов (пароль, токен, ключ со значением) и путей с именем пользователя.
 
+Проверяется отчёт приёмки (только с --release N):
+  8. docs/acceptance/release-N.md существует.
+  9. В первых двух строках отчёта стоит «🟢 принято».
+  10. Раздел «## Приёмка человеком»: не меньше трёх сценариев; у каждого заполнены
+      «что ожидал» и «что получил», решение «принято» или «не принято» и дата
+      в виде дд.мм.гггг.
+  11. Раздел «## Метрика ценности»: «Метрика: не измерено» или цифры в «До:» и «После:».
+  12. Нет секретов и путей с именем пользователя (правила те же, что для паспорта).
+
 Библиотеки — только стандартные.
 """
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -39,6 +52,11 @@ SECRET_RE = re.compile(
 )
 ENV_REF_RE = re.compile(r"^(\$|%|os\.environ|\[ЗАПОЛНИТЬ)")
 USER_PATH_RE = re.compile(r"[A-Za-z]:\\Users\\[^\\\s]+|/(?:home|Users)/[^/\s]+")
+
+ACCEPTANCE = "docs/acceptance"
+EMPTY_CELLS = ("…", "—", "-")
+DATE_RE = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
+DECISIONS = ("принято", "не принято")
 
 
 def section_text(text, title):
@@ -67,10 +85,28 @@ def filled(value):
     return not value.startswith(FILLED) and not value.lower().startswith("не требуется")
 
 
-def find_errors(agents, operations):
+def secret_errors(text):
+    """Секреты и пути с именем пользователя — общее правило для паспорта и отчёта приёмки."""
+    errors = []
+    for num, line in enumerate(text.splitlines(), 1):
+        secret = SECRET_RE.match(line)
+        if secret:
+            value = secret.group(2).strip()
+            if value and not ENV_REF_RE.match(value):
+                errors.append(f"похоже на секрет: {secret.group(1)} — "
+                              f"храни ссылку на переменную окружения (строка {num})")
+        if USER_PATH_RE.search(line):
+            errors.append(f"путь с именем пользователя (строка {num}) — замени на относительный")
+    return errors
+
+
+def find_errors(agents, operations, release=None):
     errors = []
     if not operations.exists():
-        return ["нет docs/operations.md — паспорт эксплуатации не создан"]
+        errors = ["нет docs/operations.md — паспорт эксплуатации не создан"]
+        if release is not None:
+            errors.extend(acceptance_errors(release))
+        return errors
     text = operations.read_text(encoding="utf-8-sig")
 
     sections = {}
@@ -108,29 +144,108 @@ def find_errors(agents, operations):
         if not db_value.lower().startswith(("базы данных нет", "нет")):
             errors.append("в «Данных и бэкапе» нет «Базы данных нет» — для проекта без базы так и напишите")
 
-    for num, line in enumerate(text.splitlines(), 1):
-        secret = SECRET_RE.match(line)
-        if secret:
-            value = secret.group(2).strip()
-            if value and not ENV_REF_RE.match(value):
-                errors.append(f"похоже на секрет: {secret.group(1)} — "
-                              f"храни ссылку на переменную окружения (строка {num})")
-        if USER_PATH_RE.search(line):
-            errors.append(f"путь с именем пользователя (строка {num}) — замени на относительный")
+    errors.extend(secret_errors(text))
+    if release is not None:
+        errors.extend(acceptance_errors(release))
+    return errors
+
+
+def cell_empty(value):
+    """Ячейка не заполнена: пусто, «…», «—», «-» или маркер [ЗАПОЛНИТЬ…]."""
+    clean = value.strip()
+    return not clean or clean in EMPTY_CELLS or clean.startswith(FILLED)
+
+
+def table_rows(section):
+    """Строки таблицы раздела без строки-шапки и разделителя."""
+    rows = []
+    for line in section.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if all(set(cell) <= set("-: ") for cell in cells):
+            continue
+        if cells and cells[0].lower() in ("№", "n", "no"):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def acceptance_errors(release):
+    """Проверка отчёта приёмки docs/acceptance/release-N.md."""
+    path = ROOT / ACCEPTANCE / f"release-{release}.md"
+    if not path.exists():
+        return [f"нет отчёта приёмки {ACCEPTANCE}/release-{release}.md — "
+                f"метку release-{release} не ставим"]
+    text = path.read_text(encoding="utf-8-sig")
+    errors = []
+
+    head = "\n".join(text.splitlines()[:2])
+    if "🟢 принято" not in head:
+        errors.append(f"отчёт приёмки не «принято» — метку release-{release} не ставим")
+
+    people = section_text(text, "Приёмка человеком")
+    if people is None:
+        errors.append("нет раздела «Приёмка человеком» — нужны три сценария ручной проверки")
+    else:
+        rows = table_rows(people)
+        if len(rows) < 3:
+            errors.append(f"три сценария ручной проверки обязательны — в отчёте {len(rows)}")
+        for index, cells in enumerate(rows, 1):
+            cells += [""] * (6 - len(cells))
+            number = cells[0].strip() or str(index)
+            if cell_empty(cells[2]):
+                errors.append(f"сценарий {number}: не заполнено «что ожидал»")
+            if cell_empty(cells[3]):
+                errors.append(f"сценарий {number}: не заполнено «что получил»")
+            decision = cells[4].strip().lower()
+            if decision not in DECISIONS:
+                errors.append(f"сценарий {number}: нет решения — «принято» или «не принято»")
+            elif decision == "не принято":
+                errors.append(f"сценарий {number}: не принято — сначала исправляем, "
+                              f"потом метка release-{release}")
+            if not DATE_RE.match(cells[5].strip()):
+                errors.append(f"сценарий {number}: нет даты в виде дд.мм.гггг")
+
+    metric = section_text(text, "Метрика ценности")
+    if metric is None:
+        errors.append("нет раздела «Метрика ценности» — «Метрика: не измерено» "
+                      "или цифры «До:» и «После:»")
+    else:
+        value = field_value(metric, "Метрика") or ""
+        if not value.lower().startswith("не измерено"):
+            before = field_value(metric, "До") or ""
+            after = field_value(metric, "После") or ""
+            if not (re.search(r"\d", before) and re.search(r"\d", after)):
+                errors.append("метрика ценности не заполнена — нужны цифры «До:» и «После:» "
+                              "или «Метрика: не измерено»")
+
+    errors.extend(secret_errors(text))
     return errors
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Проверка паспорта эксплуатации и отчёта приёмки перед меткой релиза.")
+    parser.add_argument("--release", type=int, metavar="N",
+                        help="номер релиза: дополнительно проверить docs/acceptance/release-N.md")
+    args = parser.parse_args()
+
     agents = ROOT / "AGENTS.md"
     if not agents.exists():
         agents = ROOT / "CLAUDE.md"
-    errors = find_errors(agents, ROOT / OPERATIONS)
+    errors = find_errors(agents, ROOT / OPERATIONS, args.release)
     for error in errors:
         print(f"ОШИБКА: {error}")
     if errors:
-        print(f"Паспорт эксплуатации: НЕ ПРОШЛО (ошибок {len(errors)}).")
+        title = "Паспорт эксплуатации" if args.release is None else f"Проверка релиза {args.release}"
+        print(f"{title}: НЕ ПРОШЛО (ошибок {len(errors)}).")
         sys.exit(1)
-    print("Паспорт эксплуатации: ПРОШЛО")
+    if args.release is None:
+        print("Паспорт эксплуатации: ПРОШЛО")
+    else:
+        print(f"Проверка релиза {args.release}: ПРОШЛО — паспорт и приёмка в порядке")
 
 
 if __name__ == "__main__":
