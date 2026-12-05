@@ -11,6 +11,7 @@
 - Как устроено: [design.md](docs/design.md)
 - Правила, инварианты, глоссарий: [rules.md](docs/rules.md)
 - Решения: [decisions.md](docs/decisions.md)
+- Паспорт эксплуатации: [operations.md](docs/operations.md) — запуск, данные и бэкап, восстановление, логи, откат, кто что делает при сбое
 - Тикеты: `docs/tickets/`
 - Эталон: [tests/golden](tests/golden/README.md)
 - Слепая приёмка релиза: `docs/acceptance/release-N.md` (образец — [_template.md](docs/acceptance/_template.md)), проверки приёмщика — `tests/blind/release-N/`
@@ -24,6 +25,7 @@
 ## Команды
 
 - Все проверки: `python scripts/validate.py`
+- Проверка паспорта эксплуатации перед релизом: `python scripts/check_operations.py`
 - Дорожная карта (пересобрать): `python scripts/roadmap.py` → [roadmap.md](docs/roadmap.md)
 - Выгрузка кода задачи для разбора: `python scripts/export_ticket.py Т-…` (без номера — незакоммиченное)
 - Дашборд для пользователя: `exports/dashboard.html` — пересобирают замки; агент его не читает и не пересказывает

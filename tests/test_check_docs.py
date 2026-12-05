@@ -10,6 +10,7 @@ from pathlib import Path
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "project-template"
 SCRIPT = TEMPLATE / "scripts" / "check_docs.py"
+RELEASE_SCRIPT = TEMPLATE / "scripts" / "check_operations.py"
 
 BRIEF = "# Бриф\n\nБ-1. Хочу видеть акт сверки.\n\nБ-2. Копейки должны сходиться.\n"
 
@@ -161,3 +162,200 @@ def test_nomera_vnutri_brifa_ne_proveryayutsya(tmp_path):
     code, out = run(tmp_path, tr("01", source="Из брифа: «как в старой программе» (Б-1)"), brief=brief)
     assert code == 0, out
     assert "ошибок 0, предупреждений 0" in out
+
+
+# --- Паспорт эксплуатации: проверка перед меткой релиза (Т-101) ---
+
+AGENTS_DB_NO = "# Проект\n\n- База данных: нет\n"
+AGENTS_DB_YES = "# Проект\n\n- База данных: да\n"
+
+PASSPORT_DB_NO = """# Паспорт эксплуатации
+
+## Запуск
+- Команда: python app.py
+- Ожидаемый результат: открывается главное окно
+
+## Данные и бэкап
+- База данных: Базы данных нет
+- Где лежат данные: файлы в папке data
+- Команда бэкапа: не требуется
+- Где хранится бэкап: не требуется
+
+## Восстановление
+- Команда проверки восстановления: не требуется
+- Проверено: не требуется
+- Рабочая база не затрагивается: не требуется
+
+## Логи и ошибки
+- Где смотреть логи: logs/app.log
+- Что считать сбоем: приложение не запускается
+- Кому сообщать: пользователь
+
+## Откат релиза
+- Как откатить: вернуть предыдущий коммит
+- Что проверить после отката: приложение запускается
+
+## Кто что делает при сбое
+| Роль | Что делает | Когда |
+|---|---|---|
+| Пользователь | сообщает о сбое | сразу |
+"""
+
+PASSPORT_DB_YES = """# Паспорт эксплуатации
+
+## Запуск
+- Команда: python app.py
+- Ожидаемый результат: открывается главное окно
+
+## Данные и бэкап
+- База данных: есть, PostgreSQL 16
+- Где лежат данные: база app на сервере
+- Команда бэкапа: python scripts/backup.py
+- Где хранится бэкап: backups/
+
+## Восстановление
+- Команда проверки восстановления: python scripts/restore_check.py
+- Проверено: 05.12.2026, 10 из 10 записей
+- Рабочая база не затрагивается: да
+
+## Логи и ошибки
+- Где смотреть логи: logs/app.log
+- Что считать сбоем: приложение не запускается
+- Кому сообщать: пользователь
+
+## Откат релиза
+- Как откатить: вернуть предыдущий коммит
+- Что проверить после отката: приложение запускается
+
+## Кто что делает при сбое
+| Роль | Что делает | Когда |
+|---|---|---|
+| Пользователь | сообщает о сбое | сразу |
+"""
+
+
+def run_release(tmp_path, agents=AGENTS_DB_NO, operations=PASSPORT_DB_NO):
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(RELEASE_SCRIPT, tmp_path / "scripts" / "check_operations.py")
+    (tmp_path / "AGENTS.md").write_text(agents, encoding="utf-8")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "requirements.md").write_text("# Требования\n", encoding="utf-8")
+    if operations is not None:
+        (docs / "operations.md").write_text(operations, encoding="utf-8")
+    res = subprocess.run(
+        [sys.executable, str(tmp_path / "scripts" / "check_operations.py")],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
+    )
+    return res.returncode, res.stdout
+
+
+def test_release_bez_pasporta_oshibka(tmp_path):
+    code, out = run_release(tmp_path, operations=None)
+    assert code == 1
+    assert "нет docs/operations.md" in out
+
+
+def test_release_pustoy_pasport_oshibka(tmp_path):
+    code, out = run_release(tmp_path, operations=PASSPORT_DB_NO.replace("python app.py", "[ЗАПОЛНИТЬ]"))
+    assert code == 1
+    assert "не заполнены обязательные поля" in out
+
+
+def test_release_bez_bazy_prohodit(tmp_path):
+    code, out = run_release(tmp_path)
+    assert code == 0, out
+
+
+def test_release_s_bazoy_prohodit(tmp_path):
+    code, out = run_release(tmp_path, agents=AGENTS_DB_YES, operations=PASSPORT_DB_YES)
+    assert code == 0, out
+
+
+def test_release_s_bazoy_bez_vosstanovleniya_oshibka(tmp_path):
+    ops = PASSPORT_DB_YES.replace("Проверено: 05.12.2026, 10 из 10 записей", "Проверено: не проверено")
+    code, out = run_release(tmp_path, agents=AGENTS_DB_YES, operations=ops)
+    assert code == 1
+    assert "восстановление не проверено" in out
+
+
+def test_release_s_bazoy_bez_bekapa_oshibka(tmp_path):
+    ops = PASSPORT_DB_YES.replace("Команда бэкапа: python scripts/backup.py", "Команда бэкапа: не требуется")
+    code, out = run_release(tmp_path, agents=AGENTS_DB_YES, operations=ops)
+    assert code == 1
+    assert "не заполнена команда бэкапа" in out
+
+
+def test_release_bez_stroki_bazy_oshibka(tmp_path):
+    code, out = run_release(tmp_path, agents="# Проект\n")
+    assert code == 1
+    assert "не указано «База данных" in out
+
+
+def test_release_parol_v_pasporte_oshibka(tmp_path):
+    ops = PASSPORT_DB_NO + "\nПароль: hunter2\n"
+    code, out = run_release(tmp_path, operations=ops)
+    assert code == 1
+    assert "похоже на секрет" in out
+
+
+def test_release_put_s_imenem_oshibka(tmp_path):
+    ops = PASSPORT_DB_NO + "\nC:\\Users\\Иван\\project\n"
+    code, out = run_release(tmp_path, operations=ops)
+    assert code == 1
+    assert "путь с именем пользователя" in out
+
+
+def test_release_net_razdela_oshibka(tmp_path):
+    ops = PASSPORT_DB_NO.replace("## Откат релиза", "## Другое")
+    code, out = run_release(tmp_path, operations=ops)
+    assert code == 1
+    assert "нет раздела «Откат релиза»" in out
+
+
+def test_release_klyuch_v_pasporte_oshibka(tmp_path):
+    ops = PASSPORT_DB_NO + "\nКлюч: abc123\n"
+    code, out = run_release(tmp_path, operations=ops)
+    assert code == 1
+    assert "похоже на секрет" in out
+
+
+def test_release_provereno_net_oshibka(tmp_path):
+    ops = PASSPORT_DB_YES.replace("Проверено: 05.12.2026, 10 из 10 записей", "Проверено: нет")
+    code, out = run_release(tmp_path, agents=AGENTS_DB_YES, operations=ops)
+    assert code == 1
+    assert "восстановление не проверено" in out
+
+
+def test_release_podskazka_ne_lomaet_zapolnennyy_pasport(tmp_path):
+    ops = PASSPORT_DB_YES.replace(
+        "## Восстановление\n",
+        "## Восстановление\n\nЕсли не проверяли — «не проверено».\n",
+    )
+    code, out = run_release(tmp_path, agents=AGENTS_DB_YES, operations=ops)
+    assert code == 0, out
+
+
+def test_release_instrukciya_s_markerom_ne_meshaet(tmp_path):
+    ops = PASSPORT_DB_NO.replace(
+        "# Паспорт эксплуатации\n",
+        "# Паспорт эксплуатации\n\nПоля с маркером [ЗАПОЛНИТЬ] обязательны.\n",
+    )
+    code, out = run_release(tmp_path, operations=ops)
+    assert code == 0, out
+
+
+def test_release_podskazka_bazy_ne_lomaet(tmp_path):
+    ops = PASSPORT_DB_YES.replace(
+        "- База данных: есть, PostgreSQL 16",
+        "- База данных: есть, PostgreSQL 16 — «Базы данных нет» или «есть»",
+    )
+    code, out = run_release(tmp_path, agents=AGENTS_DB_YES, operations=ops)
+    assert code == 0, out
+
+
+def test_release_api_key_v_pasporte_oshibka(tmp_path):
+    ops = PASSPORT_DB_NO + "\nAPI key: abc123\n"
+    code, out = run_release(tmp_path, operations=ops)
+    assert code == 1
+    assert "похоже на секрет" in out
