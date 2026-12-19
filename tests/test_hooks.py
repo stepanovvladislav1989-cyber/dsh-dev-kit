@@ -238,6 +238,27 @@ def test_neskolko_zadach_v_rabote_po_samoy_strogoy(tmp_path):
     assert code == 0 and "несколько задач" in out
 
 
+def test_uroki_proshlyh_zadach_podgruzhayutsya_dazhe_bez_tekushchey(tmp_path):
+    root = project(tmp_path)
+    code, out = run(root, [sys.executable, ".claude/hooks/session_context.py"], "{}")
+    assert code == 0 and "Уроки прошлых задач" not in out  # шаблонная заглушка не шумит
+    (root / "docs" / "lessons.md").write_text(
+        "# Уроки задач\n\n## Записи\n\n- Падение из-за пустой ставки → проверь ноль до расчёта.\n- Общее правило → короткий пример.\n",
+        encoding="utf-8")
+    code, out = run(root, [sys.executable, ".claude/hooks/session_context.py"], "{}")
+    assert code == 0, out
+    assert "Уроки прошлых задач" in out
+    assert "- Падение из-за пустой ставки → проверь ноль до расчёта." in out
+    assert "- Общее правило → короткий пример." in out
+
+
+def test_staryy_proekt_bez_urokov_rabotaet(tmp_path):
+    root = project(tmp_path)
+    (root / "docs" / "lessons.md").unlink()
+    code, out = run(root, [sys.executable, ".claude/hooks/session_context.py"], "{}")
+    assert code == 0 and out == ""
+
+
 def test_otlozhennaya_zadacha_ne_meshaet(tmp_path):
     root = project(tmp_path)
     ticket(root, "Т-001.md").write_text(
@@ -272,6 +293,17 @@ def test_otmetka_po_zaversheniyu_subagenta_i_ne_za_plan(tmp_path):
     hook(root, "scripts/mark_reviewed.py",
          {"hook_event_name": "SubagentStop", "agent_type": "implementer", "last_assistant_message": "ИТОГО: критично 1"})
     assert review_check(root) == 0                       # чужой субагент отметку не трогает
+
+
+def test_otmetka_revju_ponimaet_dva_nezavisimyh_itoga(tmp_path):
+    """Новый формат ревью: два итога по осям, затем прежняя общая строка для замка."""
+    root = project(tmp_path)
+    change_code(root)
+    text = ("ИТОГ ПО ЗАДАЧЕ: критично 0, важно 0, мелочь 0 — просили расчёт, он и сделан.\n"
+            "ИТОГ ПО ПРАВИЛАМ: критично 0, важно 0, мелочь 1 — имя переменной можно точнее.\n"
+            "ИТОГО: замечаний 1 (критично 0, важно 0, мелочь 1)")
+    assert review_stop(root, text)[0] == 0
+    assert review_check(root) == 0
 
 
 def test_otmetka_za_to_chto_videl_reviewer(tmp_path):

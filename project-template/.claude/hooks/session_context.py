@@ -6,7 +6,8 @@
 Задач «в работе» несколько — агент получает их список и просьбу оставить в работе одну
 (остальные — «отложена» или «пауза»): иначе замок выбора модели берёт самую строгую.
 Агенту передаются: путь к файлу задачи, статус и раздел «Где остановились».
-Нет такой задачи — хук молчит.
+Дополнительно всегда передаются записи из docs/lessons.md, если они есть.
+Нет такой задачи и уроков — хук молчит.
 
 Заодно пересобирает дашборд (scripts/dashboard.py) с событием «новая сессия» — кроме сжатия
 контекста, это продолжение работы; ошибка дашборда глушится.
@@ -33,6 +34,20 @@ def journal(text):
     return body.split("\n## ", 1)[0].strip()[-MAX_CHARS:]
 
 
+def lessons():
+    """Короткие уроки прошлых задач; старый проект без файла работает как раньше."""
+    path = ROOT / "docs" / "lessons.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if "## Записи" not in text:
+        return ""
+    lines = [line.strip() for line in text.split("## Записи", 1)[1].splitlines() if line.strip().startswith("- ")]
+    lines = [line for line in lines if line != "- Пока пусто."]
+    return "\n".join(lines)[-MAX_CHARS:]
+
+
 def show_on_dashboard():
     try:
         import dashboard
@@ -48,6 +63,10 @@ def main():
         source = ""
     if source != "compact":  # сжатие контекста посреди работы — не новая сессия
         show_on_dashboard()
+    remembered = lessons()
+    if remembered:
+        print("Уроки прошлых задач (проверь, относится ли урок к текущей):")
+        print(remembered)
     found = work_state.active_tickets()
     if found:
         show(*found[0])
