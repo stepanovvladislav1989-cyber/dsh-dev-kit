@@ -16,3 +16,7 @@ _release/
 exports/
 .tmp/
 .pytest_cache/
+
+# Логи автономных запусков (могут содержать пути и ответы по проектам)
+runners/logs/*
+!runners/logs/.gitkeep
