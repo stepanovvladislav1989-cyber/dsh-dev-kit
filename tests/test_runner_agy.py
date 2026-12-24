@@ -43,6 +43,13 @@ def _run_watchdog(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell runner is for Windows")
+def test_ps1_files_have_utf8_bom():
+    """Windows PowerShell 5.1 требует UTF-8 BOM для скриптов с кириллицей."""
+    for ps1 in (RUNNER_PS1, REPO_ROOT / "runners" / "install-profile.ps1"):
+        assert ps1.read_bytes().startswith(b"\xef\xbb\xbf"), f"Нет UTF-8 BOM в {ps1.name}"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell runner is for Windows")
 def test_success_stream_json(tmp_path: Path):
     """Живой поток step_update + финальный SUCCESS завершается кодом 0 и сохраняет отчёт."""
     work_dir = tmp_path / "demo_project"
