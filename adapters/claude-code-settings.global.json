@@ -1,0 +1,18 @@
+{
+  "//": "Образец глобальных настроек для Claude Code (~/.claude/settings.json). Замените путь на свою папку пользователя.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Edit|Write|MultiEdit|NotebookEdit|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": ["C:/Users/ИМЯ/.claude/hooks/guard.py"],
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

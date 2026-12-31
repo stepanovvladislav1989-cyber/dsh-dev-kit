@@ -189,6 +189,44 @@ def test_modeli_deepseek_ponimayut_roli(tmp_path):
     assert router(root, "implementer", "deepseek-flash") == "ok"  # обычная задача — Flash годится
 
 
+def test_modeli_antigravity_i_codex_ponimayut_roli(tmp_path):
+    """Универсальный замок выбора модели поддерживает Antigravity (Gemini) и Codex (OpenAI) без ложных пропусков."""
+    root = project(tmp_path)
+    ticket(root, kind="обычная", level="обычная")
+    # Antigravity / Gemini
+    assert router(root, "reviewer", "pro") == "ok"
+    assert router(root, "acceptor", "gemini-2.5-pro") == "ok"
+    assert router(root, "reviewer", "gemini-3.1-pro") == "ok"
+    assert router(root, "reviewer", "gemini-4-carbon") == "ok"
+    assert router(root, "reviewer", "gemini-neon") == "ok"
+    assert router(root, "reviewer", "flash") == "deny"
+    assert router(root, "acceptor", "flash_lite") == "deny"
+    assert router(root, "implementer", "flash") == "ok"
+    # Codex / OpenAI и префиксы провайдеров
+    assert router(root, "reviewer", "o3") == "ok"
+    assert router(root, "reviewer", "openai/o3") == "ok"
+    assert router(root, "acceptor", "anthropic/claude-opus-5-5") == "ok"
+    assert router(root, "acceptor", "gpt-5-pro") == "ok"
+    assert router(root, "reviewer", "gpt-5-high") == "ok"
+    assert router(root, "reviewer", "gpt-5-mini") == "deny"
+    assert router(root, "acceptor", "o4-mini") == "deny"
+    assert router(root, "implementer", "gpt-5-mini") == "ok"
+    # Выдуманные/поддельные имена не проходят как сильные
+    assert router(root, "reviewer", "fake-opus-free") == "deny"
+    assert router(root, "acceptor", "gemini-2.5-pro-free") == "deny"
+    # На 💰-задаче любые несильные модели (включая неизвестные) блокируются для правящих агентов, но разрешены для поиска
+    ticket(root, kind="💰 деньги", level="обычная")
+    assert router(root, "general-purpose", "flash") == "deny"
+    assert router(root, "general-purpose", "gpt-5-mini") == "deny"
+    assert router(root, "general-purpose", "gpt-4o") == "deny"
+    assert router(root, "general-purpose", "deepseek-v3") == "deny"
+    assert router(root, "research", "flash") == "ok"
+    # Если поля Вид/Сложность отсутствуют в файле задачи — трактуются строго (защита не отключается молча)
+    (root / "docs" / "tickets" / "Т-001.md").write_text("# Т-001. Без полей\n\n**Статус:** в работе\n", encoding="utf-8")
+    assert router(root, "implementer", "flash") == "deny"
+    assert router(root, "general-purpose", "gpt-4o") == "deny"
+
+
 def test_chuzhaya_model_s_pro_v_imnem_ne_silnaya(tmp_path):
     """DeepSeek сравнивается точным именем: «deepseek-v4-pro-free» и «v4-pro-turbo» — не сильные."""
     root = project(tmp_path)

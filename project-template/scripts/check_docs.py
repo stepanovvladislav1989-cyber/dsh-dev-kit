@@ -51,7 +51,7 @@ TICKET_TR_RE = re.compile(r"Требования\**:\**([^*\n]*)")
 
 
 def doc_files():
-    # Правила проекта: AGENTS.md (DeepSeek Harness) или CLAUDE.md (Claude Code).
+    # Правила проекта: AGENTS.md (по умолчанию) или CLAUDE.md (Claude Code).
     rules = ROOT / "AGENTS.md"
     if not rules.exists():
         rules = ROOT / "CLAUDE.md"

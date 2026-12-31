@@ -1,52 +1,54 @@
 """
-Хук PreToolUse на запуск субагента: следит, чтобы модель соответствовала сложности задачи.
+Хук PreToolUse на запуск субагента: следит, чтобы уровень модели соответствовал задаче.
 
-Таблица назначений — в скилле ticket («Выбор модели»), действие общего принципа из ~/.dsh/AGENTS.md.
-Этот замок держит её автоматически, по полям задачи со статусом «в работе» или «пауза»:
+Универсален для всех основных харнессов: Claude Code, Antigravity (Gemini), OpenAI/Codex, DeepSeek Harness.
+Таблица назначений — в скилле ticket («Выбор модели»), принцип — в глобальных правилах AGENTS.md.
+Замок читает поля текущей задачи («в работе», иначе «пауза»):
   **Вид:** 💰 … (или слово «деньги») — деньги и правила;
   **Сложность:** низкая | обычная | высокая.
-Значение читается по началу поля: «высокая (устройство)» — это «высокая».
-Поле не заполнено (осталось из шаблона) — считаем по строгому варианту: 💰 и высокая.
-Поля нет совсем (старые задачи) — не 💰, сложность обычная.
-Есть задачи «в работе» — берутся они (несколько — по самой строгой); «пауза» — только если в работе
-ничего нет. «Отложена», «готово», «новый» — не учитываются.
+Поле не заполнено (осталось из шаблона с «|») — считается строгий вариант: 💰 и высокая.
+Несколько задач «в работе» — берётся самая строгая.
 
 Запрещает:
-  - ревьюера (reviewer) и приёмщика (acceptor) на любой модели, кроме сильной
-    (Claude: Opus или сильнее — Fable; DeepSeek Harness: DeepSeek-V4-Pro),
-    — проверка не понижается никогда. В DeepSeek Harness пустой model — это Flash, поэтому
-    ревьюер, приёмщик и любой агент в 💰-задаче или задаче высокой сложности там обязаны
-    указывать модель явно (плагин ставит метку harness = deepseek);
-  - исполнителя (implementer) в 💰-задаче или задаче высокой сложности —
-    такой код пишет основной агент на сильной модели;
-  - исполнителя на Haiku, если сложность не «низкая» (в DeepSeek Harness пары к Haiku нет:
-    Flash — это модель обычного кода, как Sonnet);
-  - в 💰-задаче или задаче высокой сложности — любого другого агента, который может править файлы,
-    на Sonnet, Haiku или DeepSeek Flash (обход через general-purpose). Агенты только для поиска (Explore и др.) — можно.
-Повышать модель можно всегда. Нет задачи «в работе» — исполнителя не ограничиваем.
+  - ревьюера (reviewer) и приёмщика (acceptor) на любой модели, кроме сильной;
+  - в харнессах, где пустой model означает слабую модель (например, harness == deepseek), — запуск
+    reviewer, acceptor и строгих задач без явного указания сильной модели;
+  - исполнителя (implementer) в 💰-задаче или задаче высокой сложности (такой код пишет основной агент
+    на сильной модели);
+  - исполнителя на Haiku, если сложность не «низкая»;
+  - в 💰-задаче или задаче высокой сложности — любого другого агента, правящего файлы, на слабой модели.
+Повышать модель можно всегда. Агенты только для поиска (Explore, research и др.) не ограничиваются.
 Сбой самого замка — вопрос пользователю, а не молчаливый пропуск.
-
-Разрешённый запуск записывается в ленту дашборда с моделью (scripts/dashboard.py);
-повторный запуск исполнителя по той же задаче — «ремонт». Ошибка дашборда запуск не останавливает.
 """
 import json
 import re
 import sys
 from pathlib import Path
 
-sys.stdin.reconfigure(encoding="utf-8")  # Claude Code передаёт данные в UTF-8, Windows по умолчанию читает cp1251
+sys.stdin.reconfigure(encoding="utf-8")  # Windows по умолчанию читает cp1251
 sys.stderr.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import work_state  # noqa: E402
 
-WEAK = ("sonnet", "haiku", "flash")  # по вхождению: короткое имя и полный ID (claude-sonnet-…, deepseek-flash)
-# Сильные: у Claude — по вхождению (id бывают с версиями, claude-opus-5-5); у DeepSeek — точным именем:
-# «pro» в куске имени ничего не значит, а выдуманный id («deepseek-v4-pro-free») не должен считаться сильным.
-CLAUDE_STRONG = ("opus", "fable")
-DEEPSEEK_STRONG = ("deepseek-v4-pro",)
-SEARCH_AGENTS = ("explore", "plan", "claude-code-guide", "statusline-setup")  # не правят файлы
+# Слабые/быстрые модели (по границе слова/разделителя, чтобы «mini» не срабатывал внутри «gemini»)
+WEAK_RE = re.compile(r"(?:^|[\s._/-])(sonnet|haiku|flash|mini|nano|lite)(?:$|[\s._/-])")
+# Строгий список сильных моделей после снятия префикса провайдера (Claude, DeepSeek, Gemini/Antigravity, OpenAI/Codex)
+STRONG_RE = re.compile(
+    r"^(?:"
+    r"(?:claude-)?opus(?:-[\d.]+)*|"
+    r"(?:claude-)?fable(?:-[\d.]+)*|"
+    r"deepseek-v4-pro|"
+    r"pro|"
+    r"gemini-(?:(?:\d+(?:\.\d+)*)-)?pro|"
+    r"(?:gemini[-\s]+(?:\d+(?:\.\d+)*[-\s]+)?)?(?:neon|carbon)(?:\s*\((?:medium|high|xhigh)\))?|"
+    r"o[13](?:-pro)?|"
+    r"gpt-5(?:-pro|-codex|-high|\s*\(high\))?"
+    r")$"
+)
+
+SEARCH_AGENTS = ("explore", "plan", "research", "claude-code-guide", "statusline-setup")  # не правят файлы
 KIND_RE = re.compile(r"\*\*Вид:\*\*\s*([^·\n]+)")
 LEVEL_RE = re.compile(r"\*\*Сложность:\*\*\s*([^·\n]+)")
 
@@ -74,8 +76,9 @@ def active_ticket():
 def describe(f, text):
     kind = field(KIND_RE, text)
     level = field(LEVEL_RE, text)
-    money = kind is None or "💰" in kind or "деньг" in kind
-    if level is None or level.startswith("высок"):
+    # Отсутствующее или незаполненное поле трактуется строго (💰 и высокая), чтобы защита не отключалась молча
+    money = (not kind) or "💰" in kind or "деньг" in kind
+    if (not level) or level.startswith("высок"):
         level = "высокая"
     elif level.startswith("низк"):
         level = "низкая"
@@ -86,33 +89,44 @@ def describe(f, text):
 
 def deny(reason):
     print(f"ЗАПРЕЩЕНО замком выбора модели: {reason}. "
-          "Таблица назначений — «Выбор модели» в скилле ticket; общий принцип — в ~/.dsh/AGENTS.md.", file=sys.stderr)
+          "Таблица назначений — «Выбор модели» в скилле ticket; общий принцип — в глобальных правилах AGENTS.md.",
+          file=sys.stderr)
     sys.exit(2)
 
 
+def normalize_model(model):
+    model = (model or "").strip().lower()
+    if "/" in model:
+        model = model.rsplit("/", 1)[-1].strip()
+    return model
+
+
 def is_weak(model):
-    return any(w in model for w in WEAK)
+    return bool(WEAK_RE.search(normalize_model(model)))
 
 
 def is_strong(model):
-    return model in DEEPSEEK_STRONG or any(s in model for s in CLAUDE_STRONG)
+    norm = normalize_model(model)
+    if not norm or is_weak(norm):
+        return False
+    return bool(STRONG_RE.match(norm))
 
 
 def check(inp):
     agent = (inp.get("subagent_type") or "").strip().lower()
     model = (inp.get("model") or "").strip().lower()
-    # Метку ставит плагин DeepSeek Harness. В Claude Code её нет: там пустой model — основная модель
-    # (обычно сильная), а в DeepSeek Harness основной сессией правит Flash, то есть пусто = слабая.
+    # В DeepSeek Harness пустой model означает Flash (слабую модель); в Claude Code / Antigravity
+    # пустой model наследует модель основной сессии.
     harness = (inp.get("harness") or "").strip().lower()
     no_model_is_weak = harness == "deepseek"
 
     if agent in ("reviewer", "acceptor"):
         if model and not is_strong(model):
             deny(f"{agent} на модели {model}. Ревью и приёмка — только сильная модель "
-                 "(Opus, Fable, DeepSeek-V4-Pro): не передавай слабую")
+                 "(Opus, Fable, Pro, o3, GPT-5, DeepSeek-V4-Pro): не передавай слабую")
         if not model and no_model_is_weak:
-            deny(f"{agent} без указания model: в DeepSeek Harness это Flash, слабая модель. "
-                 "Передай модель явно: deepseek-v4-pro")
+            deny(f"{agent} без указания model: в этом харнессе по умолчанию идёт слабая модель. "
+                 "Передай сильную модель явно")
 
     if agent != "reviewer" and agent != "acceptor" and agent not in SEARCH_AGENTS:
         ticket = active_ticket()
@@ -123,9 +137,9 @@ def check(inp):
             if agent == "implementer" and strict:
                 deny(f"{name}: {why} — код пишет основной агент на сильной модели, не implementer")
             if agent == "implementer" and "haiku" in model and level != "низкая":
-                deny(f"{name}: Haiku только для низкой сложности, здесь «{level}». Используй сильную модель")
-            if agent != "implementer" and strict and (is_weak(model) or (not model and no_model_is_weak)):
-                deny(f"{name}: {why} — агент {agent or 'general-purpose'} на {model or 'модели по умолчанию (Flash)'} "
+                deny(f"{name}: Haiku только для низкой сложности, здесь «{level}». Используй более сильную модель")
+            if agent != "implementer" and strict and ((model and not is_strong(model)) or (not model and no_model_is_weak)):
+                deny(f"{name}: {why} — агент {agent or 'general-purpose'} на {model or 'слабой модели по умолчанию'} "
                      "может писать код; такой код пишет основной агент на сильной модели")
     return agent, model
 

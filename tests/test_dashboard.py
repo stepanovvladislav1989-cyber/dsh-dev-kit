@@ -130,6 +130,21 @@ def test_reviewer_zapushchen_zadacha_na_proverke(tmp_path):
     assert "Агент работает" in html
 
 
+def test_dashboard_ne_padaet_pri_permission_error_v_home(tmp_path, monkeypatch):
+    """В песочнице чтение ~/.claude/agents может дать PermissionError — agent_model не должен ломать запись события."""
+    import importlib.util
+    root = project(tmp_path, {"Т-001.md": ticket("001", "в работе")}, REQUIREMENTS, BRIEF)
+    spec = importlib.util.spec_from_file_location("dash_mod", root / "scripts" / "dashboard.py")
+    dash = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(root / "scripts"))
+    try:
+        spec.loader.exec_module(dash)
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: (_ for _ in ()).throw(PermissionError("sandbox"))))
+        assert dash.agent_model("reviewer") == ""
+    finally:
+        sys.path.pop(0)
+
+
 def test_vopros_polzovatelyu_oranzhevyy_blok(tmp_path):
     root = project(tmp_path)
     code, out = stop(root, "Макет готов.\n\nНужно от меня:\n1. Выбрать вариант А или Б.")

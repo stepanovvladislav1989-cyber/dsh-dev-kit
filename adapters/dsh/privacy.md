@@ -36,7 +36,7 @@
 ## Как проверить
 
 1. Открыть файл профиля и найти строку «Приватность» — блок на месте.
-2. `[Environment]::GetEnvironmentVariable('DSH_TELEMETRY_MODE','User')` в PowerShell — должно быть `DISABLED` (как поставить — `УСТАНОВКА.md`, раздел «Приватность»).
+2. `[Environment]::GetEnvironmentVariable('DSH_TELEMETRY_MODE','User')` в PowerShell — должно быть `DISABLED` (установка: `[Environment]::SetEnvironmentVariable('DSH_TELEMETRY_MODE','DISABLED','User')` и `'DSH_TELEMETRY_DISABLED','1','User'`).
 3. Спросить агента: «проверь приватность» — он перечитает профиль и ответит одной строкой: выключено или нет. Если включено — первой строкой скажет об этом.
 
 ## Что остаётся на вашей стороне

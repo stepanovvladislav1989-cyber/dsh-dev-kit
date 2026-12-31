@@ -1,6 +1,6 @@
 """
-Тесты самого комплекта (не проекта): исправления по находкам пилота akt-sverki (шаг 8 плана доработки).
-Номер в имени теста — номер находки в разделе 7 docs/upgrade-plan.md:
+Тесты самого комплекта (не проекта): исправления по находкам пилота akt-sverki.
+Номер в имени теста — номер находки пилота:
   1 — отметка ревью, когда фоновый reviewer сдаёт отчёт через SubagentHandback;
   2 — guard не запрещает запись файла, в тексте которого есть SQL или «.env»;
   3 — 🔧 и журнал попыток задачи совпадают;
@@ -173,7 +173,7 @@ def test_3_remont_sam_pishet_popytku_v_zhurnal(tmp_path):
     text = path.read_text(encoding="utf-8")
     journal, rest = text.split("## Где остановились", 1)[1].split("## Итог сессии", 1)
     assert "попытка 2 из 4 (🔧1) · implementer на Flash" in journal
-    assert "попытка 3 из 4 (🔧2) · основной агент на DeepSeek-V4-Pro" in journal
+    assert "попытка 3 из 4 (🔧2) · основной агент (сильная модель)" in journal
     assert journal.index("попытка 1") < journal.index("попытка 2") < journal.index("попытка 3")
     assert "Ещё не готово." in rest                              # следующий раздел не тронут
     html = run(root, [sys.executable, "scripts/dashboard.py"])
