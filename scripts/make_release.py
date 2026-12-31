@@ -4,7 +4,11 @@
 Архив содержит папку project-template целиком (скрытые файлы тоже), без мусора pytest.
 """
 import pathlib
+import sys
 import zipfile
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "project-template"

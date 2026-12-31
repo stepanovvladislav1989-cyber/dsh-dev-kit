@@ -1,0 +1,29 @@
+# Автоматическая проверка самой фабрики при каждой отправке на GitHub:
+# сборка архива project-template.zip и полный прогон автотестов (замки, ссылки, 12 скиллов, универсальность ядра).
+name: test-factory
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Установка pytest (точная версия из шаблона)
+        run: pip install -r project-template/requirements.txt
+      - name: Проверка сборки архива project-template.zip
+        run: python scripts/make_release.py
+      - name: Полный прогон автотестов фабрики
+        run: python -m pytest tests -q
